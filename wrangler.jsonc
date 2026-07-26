@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "texiol-dexk-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-26",
+  "workers_dev": true,
+  "minify": true,
+  "observability": {
+    "enabled": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DEVICE_REGISTRY",
+        "class_name": "DeviceRegistry"
+      },
+      {
+        "name": "DEVICE_HUB",
+        "class_name": "DeviceHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v2.0.0",
+      "new_sqlite_classes": ["DeviceRegistry", "DeviceHub"]
+    }
+  ],
+  "vars": {
+    "SERVICE_NAME": "Texiol Dexk Server",
+    "SERVICE_VERSION": "2.0.0",
+    "STUN_URLS": "stun:stun.cloudflare.com:3478",
+    "CORS_ORIGINS": "",
+    "WINDOWS_UPDATE_MANIFEST": "",
+    "MOBILE_UPDATE_MANIFEST": ""
+  },
+  "secrets": {
+    "required": ["AUTH_HMAC_SECRET", "ADMIN_TOKEN"]
+  }
+}

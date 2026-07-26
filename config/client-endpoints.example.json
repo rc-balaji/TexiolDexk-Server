@@ -1,0 +1,7 @@
+{
+  "environment": "production",
+  "serverUrl": "https://texiol-dexk-server.YOUR-SUBDOMAIN.workers.dev",
+  "apiVersion": 2,
+  "stunUrls": ["stun:stun.cloudflare.com:3478"],
+  "turnEnabled": false
+}

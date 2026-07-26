@@ -1,0 +1,26 @@
+{
+  "name": "@texiol/dexk-server",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Texiol Dexk device identity, presence and WebRTC signalling service on Cloudflare Workers and Durable Objects.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:compile": "node scripts/clean-test.mjs && tsc -p tsconfig.test.json",
+    "test": "npm run test:compile && node --test tests/*.test.mjs",
+    "verify": "npm run typecheck && npm test",
+    "cf:types": "wrangler types"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "@types/node": "latest",
+    "typescript": "latest",
+    "wrangler": "latest"
+  }
+}
