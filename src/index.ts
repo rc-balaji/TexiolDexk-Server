@@ -46,14 +46,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (request.method === "GET" && url.pathname === "/") {
     return jsonResponse({
       product: env.SERVICE_NAME || "Texiol Dexk Server",
-      version: env.SERVICE_VERSION || "2.0.0",
+      version: env.SERVICE_VERSION || "2.0.1",
       status: "ok",
       documentation: "/v2"
     });
   }
 
   if (request.method === "GET" && url.pathname === "/health") {
-    return jsonResponse({ status: "ok", version: env.SERVICE_VERSION || "2.0.0", time: new Date().toISOString() });
+    return jsonResponse({ status: "ok", version: env.SERVICE_VERSION || "2.0.1", time: new Date().toISOString() });
   }
 
   if (request.method === "GET" && url.pathname === "/v2") {
@@ -73,7 +73,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (request.method === "GET" && url.pathname === "/v2/bootstrap") {
     return jsonResponse({
       apiVersion: 2,
-      serviceVersion: env.SERVICE_VERSION || "2.0.0",
+      serviceVersion: env.SERVICE_VERSION || "2.0.1",
       websocketPath: "/v2/ws",
       stunUrls: parseCsv(env.STUN_URLS),
       turnEnabled: false,

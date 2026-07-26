@@ -2,19 +2,12 @@ name: Deploy Texiol Dexk Server
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "wrangler.jsonc"
-      - "package.json"
-      - ".github/workflows/deploy.yml"
 
 permissions:
   contents: read
 
 env:
-  NODE_VERSION: "22"
+  NODE_VERSION: "24"
 
 jobs:
   deploy:
@@ -22,9 +15,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
       - run: npm install
       - run: npm run verify
       - name: Deploy Worker

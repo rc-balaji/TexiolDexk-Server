@@ -1,29 +1,20 @@
-# Build Status — TexiolDexk-Server v2.0.0
+# TexiolDexk Server v2.0.1 build status
 
-## Completed
+## Fixed
 
-- TypeScript strict type-check: PASS
-- Device ID unit tests: PASS
-- HMAC challenge/access-token unit tests: PASS
-- Signalling protocol validation tests: PASS
-- GitHub workflow YAML parse: PASS
-- Wrangler configuration JSONC structure review: PASS
-- ZIP integrity test: PASS
+- TypeScript Web Crypto overload failures in `src/auth.ts`
+- GitHub Actions Node 20 runtime warning by upgrading `actions/setup-node` to v5
+- CI/deploy runtime moved to Node.js 24
+- Deployment workflow changed to manual-only until Cloudflare credentials are configured
+- Removed the non-schema `secrets` block from `wrangler.jsonc`
 
-## Not executed in this environment
+## Validation completed in this environment
 
-- `npm install` from npm registry (container has no external package-network access)
-- `wrangler deploy` to Cloudflare (requires the owner's Cloudflare login/account)
-- Live Durable Object WebSocket integration test on Cloudflare
+- `npm run typecheck`: passed
+- `npm test`: 10/10 tests passed
+- GitHub workflow YAML parse: passed
+- ZIP integrity and SHA-256 generation: passed
 
-## Security design included
+## Not completed here
 
-- Ed25519 device proof
-- One-time challenge consumption
-- Server-assigned 12-digit Device ID with Luhn check digit
-- HMAC-SHA-256 short-lived access tokens
-- Hibernating WebSockets through Durable Objects
-- Allow-listed signalling message types
-- Request/message limits
-- Per-connection rate limiting
-- No screen, keyboard, clipboard or file payload storage
+A real Cloudflare deployment could not be performed because the user's Cloudflare account and OAuth/API credentials are not available in this environment. The repository includes the complete first-account deployment guide and deployment workflow.

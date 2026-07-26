@@ -3,6 +3,17 @@ import type { AccessClaims, ChallengeClaims } from "./types.js";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/**
+ * Web Crypto accepts BufferSource values backed by ArrayBuffer.
+ * Newer TypeScript DOM types model Uint8Array as possibly backed by
+ * SharedArrayBuffer, so pass an owned ArrayBuffer copy at the API boundary.
+ */
+function ownedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 export function base64UrlEncode(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -20,11 +31,11 @@ export function base64UrlDecode(value: string): Uint8Array {
 
 async function importHmacKey(secret: string): Promise<CryptoKey> {
   if (secret.length < 32) throw new Error("AUTH_HMAC_SECRET must be at least 32 characters");
-  return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  return crypto.subtle.importKey("raw", ownedArrayBuffer(encoder.encode(secret)), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
 export async function sha256Base64Url(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = await crypto.subtle.digest("SHA-256", ownedArrayBuffer(bytes));
   return base64UrlEncode(new Uint8Array(digest));
 }
 
@@ -37,7 +48,7 @@ export async function publicKeyHash(publicKeyBase64Url: string): Promise<string>
 export async function signToken<T extends object>(secret: string, payload: T): Promise<string> {
   const encodedPayload = base64UrlEncode(encoder.encode(JSON.stringify(payload)));
   const key = await importHmacKey(secret);
-  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(encodedPayload));
+  const signature = await crypto.subtle.sign("HMAC", key, ownedArrayBuffer(encoder.encode(encodedPayload)));
   return `${encodedPayload}.${base64UrlEncode(new Uint8Array(signature))}`;
 }
 
@@ -46,7 +57,12 @@ export async function verifyToken<T extends { exp: number; typ: string }>(secret
   if (!encodedPayload || !encodedSignature || extra !== undefined) throw new Error("Malformed token");
 
   const key = await importHmacKey(secret);
-  const valid = await crypto.subtle.verify("HMAC", key, base64UrlDecode(encodedSignature), encoder.encode(encodedPayload));
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    key,
+    ownedArrayBuffer(base64UrlDecode(encodedSignature)),
+    ownedArrayBuffer(encoder.encode(encodedPayload))
+  );
   if (!valid) throw new Error("Invalid token signature");
 
   const payload = JSON.parse(decoder.decode(base64UrlDecode(encodedPayload))) as T;
@@ -87,6 +103,11 @@ export async function verifyEd25519Proof(publicKeyBase64Url: string, message: st
   const signatureBytes = base64UrlDecode(signatureBase64Url);
   if (publicKeyBytes.length !== 32 || signatureBytes.length !== 64) return false;
 
-  const key = await crypto.subtle.importKey("raw", publicKeyBytes, { name: "Ed25519" }, false, ["verify"]);
-  return crypto.subtle.verify("Ed25519", key, signatureBytes, encoder.encode(message));
+  const key = await crypto.subtle.importKey("raw", ownedArrayBuffer(publicKeyBytes), { name: "Ed25519" }, false, ["verify"]);
+  return crypto.subtle.verify(
+    "Ed25519",
+    key,
+    ownedArrayBuffer(signatureBytes),
+    ownedArrayBuffer(encoder.encode(message))
+  );
 }

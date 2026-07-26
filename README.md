@@ -1,4 +1,4 @@
-# TexiolDexk-Server v2.0.0
+# TexiolDexk-Server v2.0.1
 
 Cloud signalling and device-presence service for **Texiol's Dexk**.
 
@@ -9,7 +9,7 @@ This repository is intentionally separate from:
 
 The server carries identity, presence and WebRTC signalling messages. It does **not** receive the remote screen, mouse stream, keyboard text, clipboard contents or transferred files.
 
-## Included in v2.0.0
+## Included in v2.0.1
 
 - Stable server-assigned 12-digit Dexk Device IDs
 - Ed25519 device proof
@@ -79,6 +79,14 @@ Run **Deploy Texiol Dexk Server** from GitHub Actions. Cloudflare Worker runtime
 
 ## Important scope
 
-v2.0.0 is the signalling foundation. Direct P2P media and input are implemented in the Windows and Mobile clients after this server URL is available. TURN relay is intentionally disabled in this first free deployment.
+v2.0.1 is the signalling foundation. Direct P2P media and input are implemented in the Windows and Mobile clients after this server URL is available. TURN relay is intentionally disabled in this first free deployment.
 
 See `docs/FREE_DEPLOYMENT.md` and `docs/CLIENT_INTEGRATION.md`.
+
+## First-time Cloudflare user
+
+Follow [`docs/CLOUDFLARE_FROM_SCRATCH.md`](docs/CLOUDFLARE_FROM_SCRATCH.md). It includes account creation, local Wrangler login, secrets, deployment verification and GitHub Actions setup.
+
+## v2.0.1 build hotfix
+
+This release fixes current TypeScript Web Crypto overload errors and upgrades GitHub Actions to `actions/setup-node@v5` with Node.js 24. See [`docs/V2.0.1_HOTFIX.md`](docs/V2.0.1_HOTFIX.md).

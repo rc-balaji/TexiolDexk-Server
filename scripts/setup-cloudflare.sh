@@ -2,16 +2,18 @@
 set -euo pipefail
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "Node.js 20+ is required." >&2
+  echo "Node.js 22 or 24 is required." >&2
   exit 1
 fi
 
 npm install
 npx wrangler login
+npx wrangler whoami
+npm run verify
 
 random_secret() {
   if command -v openssl >/dev/null 2>&1; then
-    openssl rand -base64 48 | tr -d '\n'
+    openssl rand -base64 48 | tr -d '\n' | tr '+/' '-_' | tr -d '='
   else
     node -e 'console.log(require("crypto").randomBytes(48).toString("base64url"))'
   fi
@@ -19,14 +21,14 @@ random_secret() {
 
 AUTH_SECRET="$(random_secret)"
 ADMIN_SECRET="$(random_secret)"
+TEMP_SECRETS="$(mktemp)"
+trap 'rm -f "$TEMP_SECRETS"' EXIT
 
-printf '%s' "$AUTH_SECRET" | npx wrangler secret put AUTH_HMAC_SECRET
-printf '%s' "$ADMIN_SECRET" | npx wrangler secret put ADMIN_TOKEN
+node -e 'const fs=require("fs"); fs.writeFileSync(process.argv[1], JSON.stringify({AUTH_HMAC_SECRET:process.argv[2],ADMIN_TOKEN:process.argv[3]}));' "$TEMP_SECRETS" "$AUTH_SECRET" "$ADMIN_SECRET"
 
-npm run verify
-npm run deploy
+npx wrangler deploy --secrets-file "$TEMP_SECRETS"
 
 echo
 echo "Deployment finished. Copy the workers.dev URL printed above."
-echo "Store this admin token securely; it is not written to disk:"
+echo "Store this ADMIN_TOKEN securely; it is not written into the repository:"
 echo "$ADMIN_SECRET"

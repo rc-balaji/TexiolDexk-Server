@@ -11,7 +11,7 @@ A custom domain is optional. The free `workers.dev` URL is enough for the first 
 
 ## 2. Local deployment
 
-Install Node.js 20 or newer, extract the repository and run:
+Install Node.js 22 or 24, extract the repository and run:
 
 ```bash
 npm install
@@ -47,7 +47,7 @@ Expected shape:
 ```json
 {
   "status": "ok",
-  "version": "2.0.0"
+  "version": "2.0.1"
 }
 ```
 
