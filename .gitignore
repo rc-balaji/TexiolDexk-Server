@@ -1,11 +1,11 @@
 node_modules/
 .wrangler/
 .dev.vars
-.dev.vars.*
 .env
 .env.*
+!.env.example
 .test-build/
 dist/
-coverage/
 *.log
-.DS_Store
+*.zip
+*.sha256

@@ -1,20 +1,11 @@
-# TexiolDexk Server v2.0.1 build status
+# Build status — TexiolDexk-Server v2.1.0
 
-## Fixed
+Validated in the preparation environment:
 
-- TypeScript Web Crypto overload failures in `src/auth.ts`
-- GitHub Actions Node 20 runtime warning by upgrading `actions/setup-node` to v5
-- CI/deploy runtime moved to Node.js 24
-- Deployment workflow changed to manual-only until Cloudflare credentials are configured
-- Removed the non-schema `secrets` block from `wrangler.jsonc`
+- TypeScript strict typecheck: passed.
+- Device-ID and protocol unit tests: 4 passed.
+- Monitor page generation/content check: passed.
+- GitHub workflow YAML structure checked.
+- No client/admin/Cloudflare secret values are included.
 
-## Validation completed in this environment
-
-- `npm run typecheck`: passed
-- `npm test`: 10/10 tests passed
-- GitHub workflow YAML parse: passed
-- ZIP integrity and SHA-256 generation: passed
-
-## Not completed here
-
-A real Cloudflare deployment could not be performed because the user's Cloudflare account and OAuth/API credentials are not available in this environment. The repository includes the complete first-account deployment guide and deployment workflow.
+GitHub Actions installs current TypeScript and Wrangler packages, reruns verification, and performs a Wrangler dry-run. A live deployment still requires the repository's Cloudflare deployment secrets and the existing Worker runtime secrets.

@@ -1,39 +1,18 @@
-$ErrorActionPreference = "Stop"
-
-function New-RandomSecret {
-    $bytes = New-Object byte[] 48
-    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-    return [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-}
-
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    throw "Node.js 22 or 24 is required. Install Node.js, reopen PowerShell, and retry."
-}
-
-npm install
-npx wrangler login
-npx wrangler whoami
-npm run verify
-
-$authSecret = New-RandomSecret
-$adminSecret = New-RandomSecret
-$tempSecrets = Join-Path $env:TEMP ("dexk-worker-secrets-" + [Guid]::NewGuid().ToString("N") + ".json")
-
-try {
-    @{
-        AUTH_HMAC_SECRET = $authSecret
-        ADMIN_TOKEN = $adminSecret
-    } | ConvertTo-Json | Set-Content -Path $tempSecrets -Encoding utf8
-
-    npx wrangler deploy --secrets-file $tempSecrets
-}
-finally {
-    if (Test-Path $tempSecrets) {
-        Remove-Item $tempSecrets -Force
-    }
-}
-
-Write-Host ""
-Write-Host "Deployment finished. Copy the workers.dev URL printed above."
-Write-Host "Store this ADMIN_TOKEN securely; it is not written into the repository:"
-Write-Host $adminSecret
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Install Node.js 22 or newer first.' }
+npm install --no-audit --no-fund
+npx wrangler --version
+Write-Host ''
+Write-Host 'Authenticate Wrangler if needed:' -ForegroundColor Cyan
+Write-Host '  npx wrangler login'
+Write-Host ''
+Write-Host 'Required Worker secrets (do not commit their values):' -ForegroundColor Yellow
+Write-Host '  npx wrangler secret put AUTH_HMAC_SECRET'
+Write-Host '  npx wrangler secret put ADMIN_TOKEN'
+Write-Host ''
+Write-Host 'Optional TURN secrets:' -ForegroundColor Yellow
+Write-Host '  npx wrangler secret put TURN_USERNAME'
+Write-Host '  npx wrangler secret put TURN_CREDENTIAL'
+Write-Host 'Set TURN_URLS as a Worker variable/secret only when a TURN service is available.'

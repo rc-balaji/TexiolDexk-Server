@@ -1,200 +1,43 @@
-import { DurableObject } from "cloudflare:workers";
-import { createRandomDeviceId, isValidDeviceId, normalizeDeviceId } from "../device-id.js";
-import { jsonResponse, readJson } from "../http.js";
-import type { DeviceRecord, Env, Platform } from "../types.js";
-
-interface EnrollRequest {
-  publicKey: string;
-  publicKeyHash: string;
-  deviceName: string;
-  platform: Platform;
-}
-
-interface VerifyRequest {
-  deviceId: string;
-  publicKeyHash: string;
-}
-
-interface DeviceRow {
-  device_id: string;
-  public_key: string;
-  public_key_hash: string;
-  device_name: string;
-  platform: Platform;
-  created_at: number;
-  last_seen_at: number;
-  revoked: number;
-}
-
-function rowToRecord(row: DeviceRow): DeviceRecord {
-  return {
-    deviceId: row.device_id,
-    publicKey: row.public_key,
-    publicKeyHash: row.public_key_hash,
-    deviceName: row.device_name,
-    platform: row.platform,
-    createdAt: row.created_at,
-    lastSeenAt: row.last_seen_at,
-    revoked: row.revoked === 1
-  };
-}
-
-export class DeviceRegistry extends DurableObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => {
-      ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS devices (
-          device_id TEXT PRIMARY KEY,
-          public_key TEXT NOT NULL,
-          public_key_hash TEXT NOT NULL UNIQUE,
-          device_name TEXT NOT NULL,
-          platform TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          last_seen_at INTEGER NOT NULL,
-          revoked INTEGER NOT NULL DEFAULT 0
-        )
-      `);
-      ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_devices_last_seen ON devices(last_seen_at)");
-      ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS used_challenges (
-          nonce TEXT PRIMARY KEY,
-          expires_at INTEGER NOT NULL
-        )
-      `);
-    });
-  }
-
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    try {
-      if (request.method === "POST" && url.pathname === "/enroll") return this.enroll(request);
-      if (request.method === "POST" && url.pathname === "/verify") return this.verify(request);
-      if (request.method === "POST" && url.pathname === "/touch") return this.touch(request);
-      if (request.method === "POST" && url.pathname === "/consume-challenge") return this.consumeChallenge(request);
-      if (request.method === "GET" && url.pathname === "/stats") return this.stats();
-      return jsonResponse({ error: "registry_route_not_found" }, 404);
-    } catch (error) {
-      return jsonResponse({ error: "registry_error", message: error instanceof Error ? error.message : "Unknown error" }, 400);
-    }
-  }
-
-  private async enroll(request: Request): Promise<Response> {
-    const body = await readJson<EnrollRequest>(request);
-    if (!body.publicKey || !body.publicKeyHash) throw new Error("publicKey and publicKeyHash are required");
-
-    const name = body.deviceName.trim().slice(0, 80) || "Dexk device";
-    const platform = body.platform || "unknown";
-    const existing = Array.from(this.ctx.storage.sql.exec<DeviceRow>(
-      "SELECT * FROM devices WHERE public_key_hash = ? LIMIT 1",
-      body.publicKeyHash
-    ));
-
-    const now = Date.now();
-    if (existing[0]) {
-      this.ctx.storage.sql.exec(
-        "UPDATE devices SET device_name = ?, platform = ?, last_seen_at = ? WHERE public_key_hash = ?",
-        name,
-        platform,
-        now,
-        body.publicKeyHash
-      );
-      return jsonResponse({ device: rowToRecord({ ...existing[0], device_name: name, platform, last_seen_at: now }) });
-    }
-
-    for (let attempt = 0; attempt < 32; attempt += 1) {
-      const deviceId = createRandomDeviceId();
-      const collision = Array.from(this.ctx.storage.sql.exec<{ count: number }>(
-        "SELECT COUNT(*) AS count FROM devices WHERE device_id = ?",
-        deviceId
-      ));
-      if ((collision[0]?.count || 0) > 0) continue;
-
-      this.ctx.storage.sql.exec(
-        "INSERT INTO devices (device_id, public_key, public_key_hash, device_name, platform, created_at, last_seen_at, revoked) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
-        deviceId,
-        body.publicKey,
-        body.publicKeyHash,
-        name,
-        platform,
-        now,
-        now
-      );
-      const device: DeviceRecord = {
-        deviceId,
-        publicKey: body.publicKey,
-        publicKeyHash: body.publicKeyHash,
-        deviceName: name,
-        platform,
-        createdAt: now,
-        lastSeenAt: now,
-        revoked: false
-      };
-      return jsonResponse({ device }, 201);
-    }
-
-    throw new Error("Unable to allocate a unique Device ID");
-  }
-
-  private async verify(request: Request): Promise<Response> {
-    const body = await readJson<VerifyRequest>(request);
-    const deviceId = normalizeDeviceId(body.deviceId || "");
-    if (!isValidDeviceId(deviceId)) return jsonResponse({ valid: false }, 404);
-
-    const rows = Array.from(this.ctx.storage.sql.exec<DeviceRow>(
-      "SELECT * FROM devices WHERE device_id = ? AND public_key_hash = ? LIMIT 1",
-      deviceId,
-      body.publicKeyHash
-    ));
-    const row = rows[0];
-    if (!row || row.revoked === 1) return jsonResponse({ valid: false }, 404);
-    return jsonResponse({ valid: true, device: rowToRecord(row) });
-  }
-
-  private async consumeChallenge(request: Request): Promise<Response> {
-    const body = await readJson<{ nonce: string; expiresAt: number }>(request);
-    if (!body.nonce || body.nonce.length > 128 || !Number.isFinite(body.expiresAt)) {
-      throw new Error("Invalid challenge metadata");
-    }
-
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    this.ctx.storage.sql.exec("DELETE FROM used_challenges WHERE expires_at < ?", nowSeconds);
-    const existing = Array.from(this.ctx.storage.sql.exec<{ nonce: string }>(
-      "SELECT nonce FROM used_challenges WHERE nonce = ? LIMIT 1",
-      body.nonce
-    ));
-    if (existing[0]) return jsonResponse({ consumed: false, reason: "replayed" }, 409);
-
-    this.ctx.storage.sql.exec(
-      "INSERT INTO used_challenges (nonce, expires_at) VALUES (?, ?)",
-      body.nonce,
-      body.expiresAt
-    );
-    return jsonResponse({ consumed: true });
-  }
-
-  private async touch(request: Request): Promise<Response> {
-    const body = await readJson<{ deviceId: string; deviceName?: string; platform?: Platform }>(request);
-    const deviceId = normalizeDeviceId(body.deviceId || "");
-    if (!isValidDeviceId(deviceId)) throw new Error("Invalid Device ID");
-    const name = body.deviceName?.trim().slice(0, 80);
-    const platform = body.platform;
-    this.ctx.storage.sql.exec(
-      "UPDATE devices SET last_seen_at = ?, device_name = COALESCE(?, device_name), platform = COALESCE(?, platform) WHERE device_id = ?",
-      Date.now(),
-      name || null,
-      platform || null,
-      deviceId
-    );
-    return jsonResponse({ ok: true });
-  }
-
-  private stats(): Response {
-    const total = Array.from(this.ctx.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM devices"))[0]?.count || 0;
-    const activeDay = Array.from(this.ctx.storage.sql.exec<{ count: number }>(
-      "SELECT COUNT(*) AS count FROM devices WHERE last_seen_at >= ?",
-      Date.now() - 86_400_000
-    ))[0]?.count || 0;
-    return jsonResponse({ totalDevices: total, activeDevices24h: activeDay });
-  }
+import{DurableObject}from"cloudflare:workers";
+import{createRandomDeviceId,isValidDeviceId,normalizeDeviceId}from"../device-id.js";
+import{jsonResponse,readJson}from"../http.js";
+import type{DeviceRecord,Env,MonitorEventInput,Platform}from"../types.js";
+interface EnrollRequest{publicKey:string;publicKeyHash:string;deviceName:string;platform:Platform;}
+interface VerifyRequest{deviceId:string;publicKeyHash:string;}
+interface DeviceRow{device_id:string;public_key:string;public_key_hash:string;device_name:string;platform:Platform;created_at:number;last_seen_at:number;revoked:number;}
+interface MonitorRow{seq:number;at:number;category:string;type:string;source:string;target:string;session_id:string;request_id:string;status:string;detail:string;}
+function rowToRecord(row:DeviceRow):DeviceRecord{return{deviceId:row.device_id,publicKey:row.public_key,publicKeyHash:row.public_key_hash,deviceName:row.device_name,platform:row.platform,createdAt:row.created_at,lastSeenAt:row.last_seen_at,revoked:row.revoked===1};}
+function safeText(value:unknown,max=180):string{return String(value??"").replace(/[\r\n\t]+/g," ").slice(0,max);}
+function maskDevice(value:unknown):string{const d=String(value||"").replace(/\D/g,"");return d.length===12?`${d.slice(0,3)}•••${d.slice(-3)}`:"";}
+function safeDetail(value:unknown):string{if(value===undefined||value===null)return"";try{return JSON.stringify(value).slice(0,1800);}catch{return JSON.stringify({message:safeText(value,1700)});}}
+function parseDetail(value:string):unknown{if(!value)return null;try{return JSON.parse(value);}catch{return{message:safeText(value,1700)};}}
+export class DeviceRegistry extends DurableObject<Env>{
+ constructor(ctx:DurableObjectState,env:Env){super(ctx,env);ctx.blockConcurrencyWhile(async()=>{
+  ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS devices (device_id TEXT PRIMARY KEY,public_key TEXT NOT NULL,public_key_hash TEXT NOT NULL UNIQUE,device_name TEXT NOT NULL,platform TEXT NOT NULL,created_at INTEGER NOT NULL,last_seen_at INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0)`);
+  ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_devices_last_seen ON devices(last_seen_at)");
+  ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS used_challenges (nonce TEXT PRIMARY KEY,expires_at INTEGER NOT NULL)`);
+  ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS monitor_events (seq INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,category TEXT NOT NULL,type TEXT NOT NULL,source TEXT NOT NULL DEFAULT '',target TEXT NOT NULL DEFAULT '',session_id TEXT NOT NULL DEFAULT '',request_id TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '')`);
+  ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_monitor_events_at ON monitor_events(at)");
+  ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS monitor_counters (key TEXT PRIMARY KEY,value INTEGER NOT NULL DEFAULT 0)`);
+ });}
+ async fetch(request:Request):Promise<Response>{const url=new URL(request.url);try{
+  if(request.method==="POST"&&url.pathname==="/enroll")return this.enroll(request);
+  if(request.method==="POST"&&url.pathname==="/verify")return this.verify(request);
+  if(request.method==="POST"&&url.pathname==="/touch")return this.touch(request);
+  if(request.method==="POST"&&url.pathname==="/consume-challenge")return this.consumeChallenge(request);
+  if(request.method==="POST"&&url.pathname==="/monitor-event")return this.monitorEvent(request);
+  if(request.method==="POST"&&url.pathname==="/monitor-clear")return this.monitorClear();
+  if(request.method==="GET"&&url.pathname==="/monitor-snapshot")return this.monitorSnapshot(url);
+  if(request.method==="GET"&&url.pathname==="/stats")return this.stats();
+  return jsonResponse({error:"registry_route_not_found"},404);
+ }catch(error){return jsonResponse({error:"registry_error",message:error instanceof Error?error.message:"Unknown error"},400);}}
+ private async enroll(request:Request):Promise<Response>{const body=await readJson<EnrollRequest>(request);if(!body.publicKey||!body.publicKeyHash)throw new Error("publicKey and publicKeyHash are required");const name=body.deviceName.trim().slice(0,80)||"Dexk device",platform=body.platform||"unknown";const existing=Array.from(this.ctx.storage.sql.exec<DeviceRow>("SELECT * FROM devices WHERE public_key_hash = ? LIMIT 1",body.publicKeyHash));const now=Date.now();if(existing[0]){this.ctx.storage.sql.exec("UPDATE devices SET device_name = ?, platform = ?, last_seen_at = ? WHERE public_key_hash = ?",name,platform,now,body.publicKeyHash);return jsonResponse({device:rowToRecord({...existing[0],device_name:name,platform,last_seen_at:now})});}for(let attempt=0;attempt<32;attempt+=1){const deviceId=createRandomDeviceId();const collision=Array.from(this.ctx.storage.sql.exec<{count:number}>("SELECT COUNT(*) AS count FROM devices WHERE device_id = ?",deviceId));if((collision[0]?.count||0)>0)continue;this.ctx.storage.sql.exec("INSERT INTO devices (device_id, public_key, public_key_hash, device_name, platform, created_at, last_seen_at, revoked) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",deviceId,body.publicKey,body.publicKeyHash,name,platform,now,now);const device:DeviceRecord={deviceId,publicKey:body.publicKey,publicKeyHash:body.publicKeyHash,deviceName:name,platform,createdAt:now,lastSeenAt:now,revoked:false};return jsonResponse({device},201);}throw new Error("Unable to allocate a unique Device ID");}
+ private async verify(request:Request):Promise<Response>{const body=await readJson<VerifyRequest>(request),deviceId=normalizeDeviceId(body.deviceId||"");if(!isValidDeviceId(deviceId))return jsonResponse({valid:false},404);const rows=Array.from(this.ctx.storage.sql.exec<DeviceRow>("SELECT * FROM devices WHERE device_id = ? AND public_key_hash = ? LIMIT 1",deviceId,body.publicKeyHash)),row=rows[0];if(!row||row.revoked===1)return jsonResponse({valid:false},404);return jsonResponse({valid:true,device:rowToRecord(row)});}
+ private async consumeChallenge(request:Request):Promise<Response>{const body=await readJson<{nonce:string;expiresAt:number}>(request);if(!body.nonce||body.nonce.length>128||!Number.isFinite(body.expiresAt))throw new Error("Invalid challenge metadata");const nowSeconds=Math.floor(Date.now()/1000);this.ctx.storage.sql.exec("DELETE FROM used_challenges WHERE expires_at < ?",nowSeconds);const existing=Array.from(this.ctx.storage.sql.exec<{nonce:string}>("SELECT nonce FROM used_challenges WHERE nonce = ? LIMIT 1",body.nonce));if(existing[0])return jsonResponse({consumed:false,reason:"replayed"},409);this.ctx.storage.sql.exec("INSERT INTO used_challenges (nonce, expires_at) VALUES (?, ?)",body.nonce,body.expiresAt);return jsonResponse({consumed:true});}
+ private async touch(request:Request):Promise<Response>{const body=await readJson<{deviceId:string;deviceName?:string;platform?:Platform}>(request),deviceId=normalizeDeviceId(body.deviceId||"");if(!isValidDeviceId(deviceId))throw new Error("Invalid Device ID");const name=body.deviceName?.trim().slice(0,80),platform=body.platform;this.ctx.storage.sql.exec("UPDATE devices SET last_seen_at = ?, device_name = COALESCE(?, device_name), platform = COALESCE(?, platform) WHERE device_id = ?",Date.now(),name||null,platform||null,deviceId);return jsonResponse({ok:true});}
+ private increment(key:string,delta=1):void{this.ctx.storage.sql.exec("INSERT INTO monitor_counters (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = MAX(0,value + excluded.value)",safeText(key,100),Math.trunc(delta));}
+ private async monitorEvent(request:Request):Promise<Response>{const body=await readJson<MonitorEventInput>(request,16*1024);const at=Number.isFinite(body.at)?Number(body.at):Date.now(),type=safeText(body.type,100)||"unknown",category=safeText(body.category,60)||"signal",status=safeText(body.status,60);this.ctx.storage.sql.exec("INSERT INTO monitor_events (at,category,type,source,target,session_id,request_id,status,detail) VALUES (?,?,?,?,?,?,?,?,?)",at,category,type,maskDevice(body.source),maskDevice(body.target),safeText(body.sessionId,80),safeText(body.requestId,80),status,safeDetail(body.detail));this.increment("events.total");this.increment(`type.${type}`);if(category==="error"||status==="error"||status==="failed")this.increment("events.errors");if(Number.isFinite(body.connectionDelta)&&body.connectionDelta!==0)this.increment("connections.online",Number(body.connectionDelta));const cutoff=Array.from(this.ctx.storage.sql.exec<{seq:number}>("SELECT seq FROM monitor_events ORDER BY seq DESC LIMIT 1 OFFSET 499"))[0]?.seq;if(cutoff)this.ctx.storage.sql.exec("DELETE FROM monitor_events WHERE seq < ?",cutoff);return jsonResponse({ok:true});}
+ private monitorSnapshot(url:URL):Response{const rawAfter=Number(url.searchParams.get("after")||0),rawLimit=Number(url.searchParams.get("limit")||200),after=Number.isFinite(rawAfter)?Math.max(0,Math.trunc(rawAfter)):0,limit=Number.isFinite(rawLimit)?Math.min(500,Math.max(20,Math.trunc(rawLimit))):200;const query=after>0?"SELECT * FROM monitor_events WHERE seq > ? ORDER BY seq ASC LIMIT ?":"SELECT * FROM (SELECT * FROM monitor_events ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC";const rows=after>0?Array.from(this.ctx.storage.sql.exec<MonitorRow>(query,after,limit)):Array.from(this.ctx.storage.sql.exec<MonitorRow>(query,limit));const counters=Object.fromEntries(Array.from(this.ctx.storage.sql.exec<{key:string;value:number}>("SELECT key,value FROM monitor_counters")).map(row=>[row.key,row.value]));const total=Array.from(this.ctx.storage.sql.exec<{count:number}>("SELECT COUNT(*) AS count FROM devices"))[0]?.count||0;const activeDay=Array.from(this.ctx.storage.sql.exec<{count:number}>("SELECT COUNT(*) AS count FROM devices WHERE last_seen_at >= ?",Date.now()-86_400_000))[0]?.count||0;const events=rows.map(row=>({seq:row.seq,at:row.at,category:row.category,type:row.type,source:row.source,target:row.target,sessionId:row.session_id,requestId:row.request_id,status:row.status,detail:parseDetail(row.detail)}));return jsonResponse({serverTime:Date.now(),totalDevices:total,activeDevices24h:activeDay,counters,events,lastSequence:events.at(-1)?.seq||after});}
+ private monitorClear():Response{const online=Array.from(this.ctx.storage.sql.exec<{value:number}>("SELECT value FROM monitor_counters WHERE key = ? LIMIT 1","connections.online"))[0]?.value||0;this.ctx.storage.sql.exec("DELETE FROM monitor_events");this.ctx.storage.sql.exec("DELETE FROM monitor_counters");if(online>0)this.ctx.storage.sql.exec("INSERT INTO monitor_counters (key,value) VALUES (?,?)","connections.online",online);return jsonResponse({ok:true,clearedAt:Date.now(),onlineConnections:online});}
+ private stats():Response{const total=Array.from(this.ctx.storage.sql.exec<{count:number}>("SELECT COUNT(*) AS count FROM devices"))[0]?.count||0;const activeDay=Array.from(this.ctx.storage.sql.exec<{count:number}>("SELECT COUNT(*) AS count FROM devices WHERE last_seen_at >= ?",Date.now()-86_400_000))[0]?.count||0;return jsonResponse({totalDevices:total,activeDevices24h:activeDay});}
 }

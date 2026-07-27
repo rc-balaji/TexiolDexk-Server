@@ -1,29 +1,21 @@
-name: Deploy Texiol Dexk Server
-
+name: Deploy Server
 on:
   workflow_dispatch:
-
-permissions:
-  contents: read
-
-env:
-  NODE_VERSION: "24"
-
+  push:
+    tags: ['v*']
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-      - run: npm install
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
       - run: npm run verify
-      - name: Deploy Worker
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

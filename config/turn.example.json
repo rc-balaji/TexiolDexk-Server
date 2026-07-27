@@ -1,0 +1,4 @@
+{
+  "TURN_URLS": "turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp",
+  "notes": "TURN_USERNAME and TURN_CREDENTIAL must be stored with wrangler secret put and should be time-limited/provider-scoped credentials. Do not commit real values."
+}

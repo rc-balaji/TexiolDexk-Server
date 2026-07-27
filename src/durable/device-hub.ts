@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { jsonResponse, readJson } from "../http.js";
 import { parseClientMessage } from "../protocol.js";
-import type { Env, SocketAttachment } from "../types.js";
+import type { Env, MonitorEventInput, SocketAttachment } from "../types.js";
 
 interface DeliveryRequest {
   envelope: Record<string, unknown>;
@@ -10,6 +10,78 @@ interface DeliveryRequest {
 interface RateState {
   tokens: number;
   updatedAt: number;
+}
+
+interface SafeDiagnostic {
+  role?: string;
+  stage?: string;
+  message?: string;
+  reason?: string;
+  errorCode?: number | string;
+  errorText?: string;
+  rtc?: Record<string, string>;
+  channels?: Record<string, string>;
+  candidateCounts?: unknown;
+  lanCandidateCount?: number;
+  protocolVersion?: number;
+}
+
+function safeString(value: unknown, max = 180): string {
+  return String(value ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]")
+    .replace(/\b(?:[a-f0-9]{0,4}:){2,}[a-f0-9:]{0,4}\b/gi, "[ip]")
+    .replace(/\b(?:stun|stuns|turn|turns):\S+/gi, "[ice-server]")
+    .slice(0, max);
+}
+
+function safeDiagnostic(payload: unknown): SafeDiagnostic {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return {};
+  const input = payload as Record<string, unknown>;
+  const result: SafeDiagnostic = {};
+  for (const key of ["role", "stage", "message", "reason", "errorText"] as const) {
+    if (input[key] !== undefined) result[key] = safeString(input[key], key === "message" ? 240 : 140);
+  }
+  if (typeof input.errorCode === "number" || typeof input.errorCode === "string") {
+    result.errorCode = typeof input.errorCode === "number" ? input.errorCode : safeString(input.errorCode, 40);
+  }
+  if (Number.isFinite(input.lanCandidateCount)) result.lanCandidateCount = Number(input.lanCandidateCount);
+  if (Number.isFinite(input.protocolVersion)) result.protocolVersion = Number(input.protocolVersion);
+
+  for (const key of ["rtc", "channels"] as const) {
+    const value = input[key];
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const clean: Record<string, string> = {};
+    for (const [name, state] of Object.entries(value as Record<string, unknown>).slice(0, 12)) {
+      clean[safeString(name, 50)] = safeString(state, 80);
+    }
+    result[key] = clean;
+  }
+
+  const counts = input.candidateCounts;
+  if (counts && typeof counts === "object" && !Array.isArray(counts)) {
+    // Candidate *types and counts* are useful for diagnostics. Raw candidates/IPs are never copied.
+    const cleanSide = (value: unknown): Record<string, number> => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+      const out: Record<string, number> = {};
+      for (const kind of ["host", "srflx", "prflx", "relay", "unknown"]) {
+        const count = Number((value as Record<string, unknown>)[kind]);
+        if (Number.isFinite(count)) out[kind] = Math.max(0, Math.trunc(count));
+      }
+      return out;
+    };
+    const record = counts as Record<string, unknown>;
+    result.candidateCounts = { local: cleanSide(record.local), remote: cleanSide(record.remote) };
+  }
+  return result;
+}
+
+function categoryFor(type: string): string {
+  if (type.startsWith("session.")) return "session";
+  if (type.startsWith("signal.")) return "webrtc";
+  if (type === "diag.event") return "diagnostic";
+  if (type.startsWith("control.")) return "control";
+  return "signal";
 }
 
 export class DeviceHub extends DurableObject<Env> {
@@ -37,6 +109,22 @@ export class DeviceHub extends DurableObject<Env> {
     }
   }
 
+  private registry(): DurableObjectStub {
+    return this.env.DEVICE_REGISTRY.get(this.env.DEVICE_REGISTRY.idFromName("global-device-registry-v2"));
+  }
+
+  private async monitor(event: MonitorEventInput): Promise<void> {
+    try {
+      await this.registry().fetch("https://registry.internal/monitor-event", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(event)
+      });
+    } catch {
+      // Monitoring must never interrupt signalling.
+    }
+  }
+
   private async connect(request: Request): Promise<Response> {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return jsonResponse({ error: "websocket_upgrade_required" }, 426);
@@ -45,7 +133,7 @@ export class DeviceHub extends DurableObject<Env> {
     const deviceId = request.headers.get("x-dexk-device-id") || "";
     const deviceName = (request.headers.get("x-dexk-device-name") || "Dexk device").slice(0, 80);
     const platform = (request.headers.get("x-dexk-platform") || "unknown") as SocketAttachment["platform"];
-
+    const clientVersion = safeString(request.headers.get("x-dexk-client-version") || "unknown", 40);
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -54,9 +142,9 @@ export class DeviceHub extends DurableObject<Env> {
       deviceId,
       deviceName,
       platform,
+      clientVersion,
       connectedAt: Date.now()
     };
-
     server.serializeAttachment(attachment);
     this.ctx.acceptWebSocket(server);
     this.sockets.set(server, attachment);
@@ -64,6 +152,7 @@ export class DeviceHub extends DurableObject<Env> {
       deviceId,
       deviceName,
       platform,
+      clientVersion,
       lastSeenAt: Date.now()
     });
 
@@ -73,17 +162,32 @@ export class DeviceHub extends DurableObject<Env> {
       connectionId: attachment.connectionId,
       serverTime: Date.now()
     }));
+    await this.monitor({
+      category: "connection",
+      type: "socket.connected",
+      source: deviceId,
+      status: "online",
+      detail: { platform, clientVersion },
+      connectionDelta: 1
+    });
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
   private async presence(): Promise<Response> {
-    const stored = await this.ctx.storage.get<{ deviceId: string; deviceName: string; platform: string; lastSeenAt: number }>("lastPresence");
+    const stored = await this.ctx.storage.get<{
+      deviceId: string;
+      deviceName: string;
+      platform: string;
+      clientVersion?: string;
+      lastSeenAt: number;
+    }>("lastPresence");
     return jsonResponse({
       online: this.ctx.getWebSockets().length > 0,
       connections: this.ctx.getWebSockets().length,
       deviceName: stored?.deviceName || null,
       platform: stored?.platform || null,
+      clientVersion: stored?.clientVersion || null,
       lastSeenAt: stored?.lastSeenAt || null
     });
   }
@@ -112,9 +216,9 @@ export class DeviceHub extends DurableObject<Env> {
 
     if (!this.consumeRateToken(attachment.connectionId)) {
       socket.send(JSON.stringify({ type: "server.error", code: "rate_limited" }));
+      await this.monitor({ category: "error", type: "socket.rate_limited", source: attachment.deviceId, status: "error" });
       return;
     }
-
     if (typeof message !== "string") {
       socket.send(JSON.stringify({ type: "server.error", code: "binary_not_supported" }));
       return;
@@ -126,9 +230,9 @@ export class DeviceHub extends DurableObject<Env> {
         deviceId: attachment.deviceId,
         deviceName: attachment.deviceName,
         platform: attachment.platform,
+        clientVersion: attachment.clientVersion,
         lastSeenAt: Date.now()
       });
-
       if (parsed.type === "presence.ping") {
         socket.send(JSON.stringify({ type: "presence.pong", serverTime: Date.now() }));
         return;
@@ -145,7 +249,6 @@ export class DeviceHub extends DurableObject<Env> {
         payload: parsed.payload ?? null,
         sentAt: Date.now()
       };
-
       const targetId = this.env.DEVICE_HUB.idFromName(targetDeviceId);
       const target = this.env.DEVICE_HUB.get(targetId);
       const response = await target.fetch("https://device-hub.internal/deliver", {
@@ -154,40 +257,87 @@ export class DeviceHub extends DurableObject<Env> {
         body: JSON.stringify({ envelope })
       });
       const result = await response.json() as { delivered?: number; online?: boolean };
+      const delivered = result.delivered || 0;
       socket.send(JSON.stringify({
         type: "server.delivery",
         targetDeviceId,
         requestId: parsed.requestId || null,
-        delivered: result.delivered || 0,
+        delivered,
         online: Boolean(result.online),
         serverTime: Date.now()
       }));
+
+      const detail = parsed.type === "diag.event"
+        ? safeDiagnostic(parsed.payload)
+        : {
+            sourcePlatform: attachment.platform,
+            sourceVersion: attachment.clientVersion || "unknown",
+            delivered
+          };
+      const monitorEvent: MonitorEventInput = {
+        category: categoryFor(parsed.type),
+        type: parsed.type,
+        source: attachment.deviceId,
+        target: targetDeviceId,
+        status: delivered > 0 ? "delivered" : "target_offline",
+        detail
+      };
+      if (parsed.sessionId) monitorEvent.sessionId = parsed.sessionId;
+      if (parsed.requestId) monitorEvent.requestId = parsed.requestId;
+      await this.monitor(monitorEvent);
     } catch (error) {
       socket.send(JSON.stringify({
         type: "server.error",
         code: "invalid_message",
         message: error instanceof Error ? error.message : "Unknown message error"
       }));
+      await this.monitor({
+        category: "error",
+        type: "socket.invalid_message",
+        source: attachment.deviceId,
+        status: "error",
+        detail: { message: error instanceof Error ? safeString(error.message, 180) : "Unknown message error" }
+      });
     }
   }
 
   async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
     this.sockets.delete(socket);
     const attachment = socket.deserializeAttachment() as SocketAttachment | undefined;
-    if (attachment) this.rates.delete(attachment.connectionId);
+    if (attachment) {
+      this.rates.delete(attachment.connectionId);
+      await this.monitor({
+        category: "connection",
+        type: "socket.closed",
+        source: attachment.deviceId,
+        status: "offline",
+        detail: { code, reason: safeString(reason, 120), durationMs: Math.max(0, Date.now() - attachment.connectedAt) },
+        connectionDelta: -1
+      });
+    }
     socket.close(code, reason);
   }
 
   async webSocketError(socket: WebSocket): Promise<void> {
     this.sockets.delete(socket);
     const attachment = socket.deserializeAttachment() as SocketAttachment | undefined;
-    if (attachment) this.rates.delete(attachment.connectionId);
+    if (attachment) {
+      this.rates.delete(attachment.connectionId);
+      await this.monitor({
+        category: "error",
+        type: "socket.error",
+        source: attachment.deviceId,
+        status: "error",
+        detail: { durationMs: Math.max(0, Date.now() - attachment.connectedAt) },
+        connectionDelta: -1
+      });
+    }
   }
 
   private consumeRateToken(connectionId: string): boolean {
     const now = Date.now();
-    const capacity = 80;
-    const refillPerSecond = 40;
+    const capacity = 100;
+    const refillPerSecond = 50;
     const current = this.rates.get(connectionId) || { tokens: capacity, updatedAt: now };
     current.tokens = Math.min(capacity, current.tokens + ((now - current.updatedAt) / 1000) * refillPerSecond);
     current.updatedAt = now;

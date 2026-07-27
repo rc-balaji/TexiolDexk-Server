@@ -1,11 +1,10 @@
 # Changelog
 
-## 2.0.1
+## 2.1.0
 
-- Initial split-out TexiolDexk server repository.
-- Added server-assigned Device IDs.
-- Added Ed25519 device enrollment.
-- Added authenticated WebSocket signalling.
-- Added Durable Object presence and routing.
-- Added STUN bootstrap and update-manifest endpoints.
-- Added Cloudflare free deployment scripts and GitHub Actions.
+- Added protected real-time operations dashboard.
+- Added privacy-safe client diagnostics and monitor counters.
+- Added immediate session cancellation and visibility for stale-session cleanup.
+- Added full ICE server bootstrap configuration and optional TURN support.
+- Added same-LAN fallback capability announcement.
+- Preserved compatibility with existing v2 enrolled devices and websocket message envelopes.

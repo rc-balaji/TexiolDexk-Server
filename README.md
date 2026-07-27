@@ -1,92 +1,86 @@
-# TexiolDexk-Server v2.0.1
+# TexiolDexk-Server v2.1.0
 
-Cloud signalling and device-presence service for **Texiol's Dexk**.
+Cloudflare Worker and Durable Objects service for Texiol's Dexk device identity, presence, connection requests and WebRTC signalling.
 
-This repository is intentionally separate from:
+## What changed in v2.1.0
 
-- `TexiolDexk-Windows`
-- `TexiolDexk-Mobile`
+- Adds `session.cancel` so failed/replaced requests are removed immediately.
+- Adds privacy-safe `diag.event` routing for ICE/data-channel diagnostics.
+- Returns full `iceServers` configuration from `/v2/bootstrap` and supports optional TURN credentials supplied through Worker secrets.
+- Adds a protected live monitor at `/monitor`.
+- Keeps the original `global-device-registry-v2` Durable Object identity, so existing enrolled device IDs remain valid.
 
-The server carries identity, presence and WebRTC signalling messages. It does **not** receive the remote screen, mouse stream, keyboard text, clipboard contents or transferred files.
+## Real-time monitor
 
-## Included in v2.0.1
+After deployment, open:
 
-- Stable server-assigned 12-digit Dexk Device IDs
-- Ed25519 device proof
-- Short-lived HMAC access tokens
-- WebSocket signalling using hibernating Cloudflare Durable Objects
-- Online/offline presence for saved devices
-- Session request/response routing
-- WebRTC offer, answer and ICE-candidate routing
-- STUN bootstrap configuration
-- Update-manifest endpoints for future Windows and Mobile releases
-- Request-size limits and per-connection signalling rate limits
-- Admin statistics endpoint
-- GitHub CI and Cloudflare deployment workflow
+```text
+https://your-worker.workers.dev/monitor
+```
 
-## Fastest deployment
+Enter the Worker `ADMIN_TOKEN`. The dashboard polls the protected snapshot endpoint and displays connected sockets, session requests, offer/answer/ICE routing, LAN fallback diagnostics, errors and cleanup events.
 
-### Windows PowerShell
+The monitor deliberately never stores or renders screen data, keyboard/mouse content, clipboard content, PINs, SDP bodies, raw ICE candidates or IP addresses. Only masked IDs, state names, candidate type counts and short error messages are retained. The event ring is capped at approximately 500 records.
+
+## Required secrets
+
+Keep the existing production secrets when deploying an update:
 
 ```powershell
-./scripts/setup-cloudflare.ps1
-```
-
-### macOS/Linux
-
-```bash
-./scripts/setup-cloudflare.sh
-```
-
-The script installs dependencies, opens Cloudflare login, creates required secrets, runs tests and deploys the Worker.
-
-After deploy, Cloudflare prints a URL similar to:
-
-```text
-https://texiol-dexk-server.<your-subdomain>.workers.dev
-```
-
-Save that URL. It becomes the `DEXK_SERVER_URL` used by the Windows and Mobile v2 repositories.
-
-## Manual commands
-
-```bash
-npm install
-npx wrangler login
 npx wrangler secret put AUTH_HMAC_SECRET
 npx wrangler secret put ADMIN_TOKEN
-npm run verify
-npm run deploy
 ```
 
-## Health check
+Do not put either value in `wrangler.jsonc`, GitHub, Mobile or Windows source.
 
-```bash
-curl https://YOUR-WORKER.workers.dev/health
-curl https://YOUR-WORKER.workers.dev/v2/bootstrap
+## Optional TURN
+
+Direct P2P remains the default. To enable a TURN relay, configure:
+
+```powershell
+npx wrangler secret put TURN_USERNAME
+npx wrangler secret put TURN_CREDENTIAL
 ```
 
-## GitHub deployment
-
-Create these repository secrets:
+Set the non-secret URL list as a Worker variable or secret:
 
 ```text
-CLOUDFLARE_ACCOUNT_ID
-CLOUDFLARE_API_TOKEN
+TURN_URLS=turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp
 ```
 
-Run **Deploy Texiol Dexk Server** from GitHub Actions. Cloudflare Worker runtime secrets (`AUTH_HMAC_SECRET`, `ADMIN_TOKEN`) must be created once using Wrangler or the Cloudflare dashboard.
+Both clients consume the returned `iceServers` array. TURN credentials must be scoped/rotated according to the provider's requirements.
 
-## Important scope
+## Build and deploy
 
-v2.0.1 is the signalling foundation. Direct P2P media and input are implemented in the Windows and Mobile clients after this server URL is available. TURN relay is intentionally disabled in this first free deployment.
+Windows PowerShell:
 
-See `docs/FREE_DEPLOYMENT.md` and `docs/CLIENT_INTEGRATION.md`.
+```powershell
+npm install
+npm run verify
+npx wrangler deploy
+```
 
-## First-time Cloudflare user
+Linux/macOS:
 
-Follow [`docs/CLOUDFLARE_FROM_SCRATCH.md`](docs/CLOUDFLARE_FROM_SCRATCH.md). It includes account creation, local Wrangler login, secrets, deployment verification and GitHub Actions setup.
+```bash
+./scripts/setup-cloudflare.sh   # first setup only
+./scripts/deploy.sh
+./scripts/check-live.sh https://your-worker.workers.dev
+```
 
-## v2.0.1 build hotfix
+For GitHub deployment, configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. Worker runtime secrets remain in Cloudflare and are not replaced by the source deployment.
 
-This release fixes current TypeScript Web Crypto overload errors and upgrades GitHub Actions to `actions/setup-node@v5` with Node.js 24. See [`docs/V2.0.1_HOTFIX.md`](docs/V2.0.1_HOTFIX.md).
+## Endpoints
+
+- `GET /`
+- `GET /health`
+- `GET /v2`
+- `GET /v2/bootstrap`
+- `POST /v2/auth/challenge`
+- `POST /v2/devices/enroll`
+- `POST /v2/auth/session`
+- `GET /v2/ws`
+- `POST /v2/devices/presence`
+- `GET /monitor`
+- `GET /v2/admin/monitor/snapshot` (`x-admin-token` required)
+- `POST /v2/admin/monitor/clear` (`x-admin-token` required)

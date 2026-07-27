@@ -1,9 +1,0 @@
-After deployment, paste the final URL here and send it back for Windows/Mobile v2 integration:
-
-DEXK_SERVER_URL=https://texiol-dexk-server.YOUR-SUBDOMAIN.workers.dev
-
-Health check:
-DEXK_SERVER_URL/health
-
-Bootstrap:
-DEXK_SERVER_URL/v2/bootstrap
