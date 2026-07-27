@@ -12,8 +12,42 @@ test('accepts session cancellation and diagnostics', () => {
   }
 });
 
-test('rejects unsupported and malformed messages', () => {
+test('accepts null optional correlation IDs from v2.1.0 clients', () => {
+  const targetDeviceId = createRandomDeviceId();
+  const parsed = parseClientMessage(JSON.stringify({
+    type: 'signal.answer',
+    targetDeviceId,
+    requestId: null,
+    sessionId: '26a837b8-8f8a-4c22-95bc-cfa8bb09a547',
+    payload: { description: { type: 'answer', sdp: 'v=0' } }
+  }));
+
+  assert.equal(parsed.type, 'signal.answer');
+  assert.equal(parsed.requestId, undefined);
+  assert.equal(parsed.sessionId, '26a837b8-8f8a-4c22-95bc-cfa8bb09a547');
+});
+
+test('accepts null requestId for ICE candidates instead of rejecting the host reply', () => {
+  const targetDeviceId = createRandomDeviceId();
+  const parsed = parseClientMessage(JSON.stringify({
+    type: 'signal.ice',
+    targetDeviceId,
+    requestId: null,
+    sessionId: 'session-1',
+    payload: { candidate: null, end: true }
+  }));
+
+  assert.equal(parsed.requestId, undefined);
+  assert.equal(parsed.sessionId, 'session-1');
+});
+
+test('rejects unsupported, malformed and oversized messages', () => {
   const targetDeviceId = createRandomDeviceId();
   assert.throws(() => parseClientMessage(JSON.stringify({ type: 'screen.frame', targetDeviceId })));
   assert.throws(() => parseClientMessage(JSON.stringify({ type: 'signal.offer', targetDeviceId: '123' })));
+  assert.throws(() => parseClientMessage(JSON.stringify({
+    type: 'signal.offer',
+    targetDeviceId,
+    requestId: 'x'.repeat(129)
+  })));
 });

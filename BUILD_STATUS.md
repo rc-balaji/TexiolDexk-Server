@@ -1,9 +1,9 @@
-# Build status — TexiolDexk-Server v2.1.0
+# Build status — TexiolDexk-Server v2.1.1
 
 Validated in the preparation environment:
 
 - TypeScript strict typecheck: passed.
-- Device-ID and protocol unit tests: 4 passed.
+- Device-ID and protocol unit tests: 6 passed.
 - Monitor page generation/content check: passed.
 - GitHub workflow YAML structure checked.
 - No client/admin/Cloudflare secret values are included.

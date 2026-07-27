@@ -17,7 +17,7 @@
   ],
   "vars": {
     "SERVICE_NAME": "Texiol Dexk Server",
-    "SERVICE_VERSION": "2.1.0",
+    "SERVICE_VERSION": "2.1.1",
     "STUN_URLS": "stun:stun.cloudflare.com:3478",
     "CORS_ORIGINS": "",
     "WINDOWS_UPDATE_MANIFEST": "",

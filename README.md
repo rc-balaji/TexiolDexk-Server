@@ -1,14 +1,14 @@
-# TexiolDexk-Server v2.1.0
+# TexiolDexk-Server v2.1.1
 
 Cloudflare Worker and Durable Objects service for Texiol's Dexk device identity, presence, connection requests and WebRTC signalling.
 
-## What changed in v2.1.0
+## What changed in v2.1.1
 
-- Adds `session.cancel` so failed/replaced requests are removed immediately.
-- Adds privacy-safe `diag.event` routing for ICE/data-channel diagnostics.
-- Returns full `iceServers` configuration from `/v2/bootstrap` and supports optional TURN credentials supplied through Worker secrets.
-- Adds a protected live monitor at `/monitor`.
-- Keeps the original `global-device-registry-v2` Durable Object identity, so existing enrolled device IDs remain valid.
+- Fixes the `Control channel timeout` root cause where v2.1.0 host answer/ICE messages containing `requestId: null` were rejected before delivery.
+- Treats legacy null optional correlation IDs as omitted while still rejecting oversized or malformed string IDs.
+- Adds `messageType` and `sessionId` to delivery acknowledgements for clearer client and monitor correlation.
+- Keeps the protected live monitor, `session.cancel`, privacy-safe diagnostics, full `iceServers` bootstrap and optional TURN support.
+- Keeps API v2, Durable Object class names and the original `global-device-registry-v2` identity, so existing enrolled device IDs remain valid.
 
 ## Real-time monitor
 

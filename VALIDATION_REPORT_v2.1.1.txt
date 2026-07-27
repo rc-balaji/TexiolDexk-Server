@@ -1,0 +1,11 @@
+TEXIOLDEXK SERVER v2.1.1 VALIDATION
+- Existing API v2 routes, Durable Object class names and global-device-registry-v2 identity preserved.
+- Optional requestId/sessionId values sent as JSON null by v2.1.0 clients are normalized to omitted fields.
+- Delivery acknowledgements now include messageType and sessionId.
+- Regression tests cover null request IDs on signal.answer and signal.ice.
+- Protected /monitor page and privacy-sanitized diagnostics retained.
+- TypeScript strict typecheck passed.
+- Unit tests passed: 6/6.
+- GitHub workflow YAML parsed successfully.
+- No production secrets are included.
+- Wrangler deployment remains configured in GitHub Actions and requires Cloudflare credentials.

@@ -260,8 +260,10 @@ export class DeviceHub extends DurableObject<Env> {
       const delivered = result.delivered || 0;
       socket.send(JSON.stringify({
         type: "server.delivery",
+        messageType: parsed.type,
         targetDeviceId,
         requestId: parsed.requestId || null,
+        sessionId: parsed.sessionId || null,
         delivered,
         online: Boolean(result.online),
         serverTime: Date.now()
