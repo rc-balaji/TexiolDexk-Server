@@ -24,6 +24,8 @@ interface SafeDiagnostic {
   candidateCounts?: unknown;
   lanCandidateCount?: number;
   protocolVersion?: number;
+  frameTransport?: Record<string, number | string | boolean>;
+  metrics?: Record<string, number | string | boolean>;
 }
 
 function safeString(value: unknown, max = 180): string {
@@ -47,6 +49,28 @@ function safeDiagnostic(payload: unknown): SafeDiagnostic {
   }
   if (Number.isFinite(input.lanCandidateCount)) result.lanCandidateCount = Number(input.lanCandidateCount);
   if (Number.isFinite(input.protocolVersion)) result.protocolVersion = Number(input.protocolVersion);
+
+  const scalarKeys = ["seq", "width", "height", "bytes", "chunks", "received", "count", "totalBytes", "bytesReceived", "messageBytes", "lastSeq", "lastFrameBytes", "attempt", "candidateCount"] as const;
+  const metrics: Record<string, number | string | boolean> = {};
+  for (const key of scalarKeys) {
+    const value = input[key];
+    if (typeof value === "boolean") metrics[key] = value;
+    else if (Number.isFinite(value)) metrics[key] = Math.max(0, Math.trunc(Number(value)));
+    else if (typeof value === "string" && value.length <= 80) metrics[key] = safeString(value, 80);
+  }
+  if (Object.keys(metrics).length) result.metrics = metrics;
+
+  const frameTransport = input.frameTransport;
+  if (frameTransport && typeof frameTransport === "object" && !Array.isArray(frameTransport)) {
+    const clean: Record<string, number | string | boolean> = {};
+    for (const [name, raw] of Object.entries(frameTransport as Record<string, unknown>).slice(0, 16)) {
+      const key = safeString(name, 50);
+      if (typeof raw === "boolean") clean[key] = raw;
+      else if (Number.isFinite(raw)) clean[key] = Math.max(0, Math.trunc(Number(raw)));
+      else if (typeof raw === "string") clean[key] = safeString(raw, 80);
+    }
+    if (Object.keys(clean).length) result.frameTransport = clean;
+  }
 
   for (const key of ["rtc", "channels"] as const) {
     const value = input[key];
@@ -276,9 +300,13 @@ export class DeviceHub extends DurableObject<Env> {
             sourceVersion: attachment.clientVersion || "unknown",
             delivered
           };
+      const diagnosticStage = parsed.type === "diag.event" && detail && typeof detail === "object" && "stage" in detail
+        ? safeString((detail as SafeDiagnostic).stage, 80).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")
+        : "";
+      const monitorType = diagnosticStage ? `diag.${diagnosticStage}` : parsed.type;
       const monitorEvent: MonitorEventInput = {
         category: categoryFor(parsed.type),
-        type: parsed.type,
+        type: monitorType,
         source: attachment.deviceId,
         target: targetDeviceId,
         status: delivered > 0 ? "delivered" : "target_offline",

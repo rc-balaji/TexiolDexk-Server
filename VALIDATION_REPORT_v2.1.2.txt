@@ -1,0 +1,18 @@
+TEXIOLDEXK SERVER v2.1.2 VALIDATION
+
+Validated in packaging environment:
+- Strict TypeScript typecheck passed
+- Server tests passed: 6/6
+- Protected monitor page generation passed
+- GitHub Actions YAML parsed successfully
+
+Corrections in this release:
+- Privacy-safe frame stages are retained as monitor event types such as diag.first-frame-sent, diag.first-frame-received and diag.first-frame-rendered.
+- Frame send, receive, reassembly, timeout and decode failures have dedicated counters.
+- Monitor displays First-frame path and Frame failures summary cards.
+- Diagnostic sanitization retains sizes/counts but excludes screen bytes, input data, PINs, IPs, SDP and raw ICE candidates.
+
+Not validated here:
+- Live Cloudflare deployment
+- Existing production secret values
+- Physical client session

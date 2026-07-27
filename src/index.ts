@@ -16,7 +16,7 @@ interface ProofRequest {
   deviceId?: string;
 }
 
-const DEFAULT_VERSION = "2.1.1";
+const DEFAULT_VERSION = "2.1.2";
 const DEFAULT_STUN = ["stun:stun.cloudflare.com:3478"];
 
 function registry(env: Env): DurableObjectStub {

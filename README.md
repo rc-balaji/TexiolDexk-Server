@@ -1,14 +1,13 @@
-# TexiolDexk-Server v2.1.1
+# TexiolDexk-Server v2.1.2
 
 Cloudflare Worker and Durable Objects service for Texiol's Dexk device identity, presence, connection requests and WebRTC signalling.
 
-## What changed in v2.1.1
+## What changed in v2.1.2
 
-- Fixes the `Control channel timeout` root cause where v2.1.0 host answer/ICE messages containing `requestId: null` were rejected before delivery.
-- Treats legacy null optional correlation IDs as omitted while still rejecting oversized or malformed string IDs.
-- Adds `messageType` and `sessionId` to delivery acknowledgements for clearer client and monitor correlation.
-- Keeps the protected live monitor, `session.cancel`, privacy-safe diagnostics, full `iceServers` bootstrap and optional TURN support.
-- Keeps API v2, Durable Object class names and the original `global-device-registry-v2` identity, so existing enrolled device IDs remain valid.
+- Adds stage-specific, privacy-safe frame diagnostics for host capture, chunk send, controller reassembly, JPEG decode and first render.
+- Adds **First-frame path** and **Frame failures** cards to the protected monitor.
+- Retains the v2.1.1 optional-correlation-ID fix, delivery acknowledgements and existing enrolled device identities.
+- Keeps API v2, Durable Object class names and `global-device-registry-v2` unchanged.
 
 ## Real-time monitor
 
@@ -18,7 +17,7 @@ After deployment, open:
 https://your-worker.workers.dev/monitor
 ```
 
-Enter the Worker `ADMIN_TOKEN`. The dashboard polls the protected snapshot endpoint and displays connected sockets, session requests, offer/answer/ICE routing, LAN fallback diagnostics, errors and cleanup events.
+Enter the Worker `ADMIN_TOKEN`. The dashboard polls the protected snapshot endpoint and displays connected sockets, session requests, offer/answer/ICE routing, capture and frame-transport stages, LAN fallback diagnostics, errors and cleanup events.
 
 The monitor deliberately never stores or renders screen data, keyboard/mouse content, clipboard content, PINs, SDP bodies, raw ICE candidates or IP addresses. Only masked IDs, state names, candidate type counts and short error messages are retained. The event ring is capped at approximately 500 records.
 

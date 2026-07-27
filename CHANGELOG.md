@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.2
+
+- Added privacy-safe frame-pipeline diagnostics for capture, chunk send, reassembly, decode and first render.
+- Diagnostic monitor events now use stage-specific types such as `diag.first-frame-sent` and `diag.frame-decode-error`.
+- Added First-frame path and Frame failures cards to `/monitor`.
+- No screen bytes, JPEG data, input content, PINs, IP addresses, SDP or raw ICE candidates are stored.
+- Existing API v2 routes, Durable Object names and enrolled Device IDs remain unchanged.
+
 ## 2.1.1
 
 - Fixed the control-channel timeout root cause by accepting legacy JSON `null` values for optional correlation IDs and treating them as omitted.
