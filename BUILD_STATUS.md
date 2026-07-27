@@ -1,3 +1,3 @@
-# Build status — TexiolDexk-Server v2.1.2
+# Build status — TexiolDexk-Server v2.1.3
 
-Strict TypeScript validation and all six tests passed. The Worker still requires deployment with the existing AUTH_HMAC_SECRET and ADMIN_TOKEN.
+Validated: strict TypeScript compilation and 8 Node regression tests, including single-socket replacement and newest-live-connection delivery. GitHub Actions performs the Wrangler dry-run and production deployment.

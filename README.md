@@ -1,13 +1,14 @@
-# TexiolDexk-Server v2.1.2
+# TexiolDexk-Server v2.1.3
 
 Cloudflare Worker and Durable Objects service for Texiol's Dexk device identity, presence, connection requests and WebRTC signalling.
 
-## What changed in v2.1.2
+## What changed in v2.1.3
 
-- Adds stage-specific, privacy-safe frame diagnostics for host capture, chunk send, controller reassembly, JPEG decode and first render.
-- Adds **First-frame path** and **Frame failures** cards to the protected monitor.
-- Retains the v2.1.1 optional-correlation-ID fix, delivery acknowledgements and existing enrolled device identities.
-- Keeps API v2, Durable Object class names and `global-device-registry-v2` unchanged.
+- Enforces one newest active signalling WebSocket per permanent Device ID.
+- Closes stale registrations when a device reconnects and routes each message to only one live socket.
+- Prevents accepted session responses from being delivered to abandoned Windows processes.
+- Adds connection-replacement and response/offer delivery visibility to the protected monitor.
+- Keeps API v2, Durable Object class names, enrolled Device IDs and existing secrets unchanged.
 
 ## Real-time monitor
 

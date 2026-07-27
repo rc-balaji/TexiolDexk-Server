@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.3
+
+- Enforces a single newest WebSocket registration per Device ID.
+- Delivers each signalling envelope to only the newest live connection instead of broadcasting to stale sockets.
+- Adds connection replacement visibility to the protected monitor.
+- Keeps API v2, Durable Object names, enrolled IDs and authentication secrets compatible.
+
 ## 2.1.2
 
 - Added privacy-safe frame-pipeline diagnostics for capture, chunk send, reassembly, decode and first render.

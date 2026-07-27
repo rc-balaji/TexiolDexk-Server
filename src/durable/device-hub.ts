@@ -50,7 +50,7 @@ function safeDiagnostic(payload: unknown): SafeDiagnostic {
   if (Number.isFinite(input.lanCandidateCount)) result.lanCandidateCount = Number(input.lanCandidateCount);
   if (Number.isFinite(input.protocolVersion)) result.protocolVersion = Number(input.protocolVersion);
 
-  const scalarKeys = ["seq", "width", "height", "bytes", "chunks", "received", "count", "totalBytes", "bytesReceived", "messageBytes", "lastSeq", "lastFrameBytes", "attempt", "candidateCount"] as const;
+  const scalarKeys = ["seq", "width", "height", "bytes", "chunks", "received", "count", "totalBytes", "bytesReceived", "messageBytes", "lastSeq", "lastFrameBytes", "attempt", "candidateCount", "delivered", "responseToOfferMs", "offerToAnswerMs", "online"] as const;
   const metrics: Record<string, number | string | boolean> = {};
   for (const key of scalarKeys) {
     const value = input[key];
@@ -158,6 +158,15 @@ export class DeviceHub extends DurableObject<Env> {
     const deviceName = (request.headers.get("x-dexk-device-name") || "Dexk device").slice(0, 80);
     const platform = (request.headers.get("x-dexk-platform") || "unknown") as SocketAttachment["platform"];
     const clientVersion = safeString(request.headers.get("x-dexk-client-version") || "unknown", 40);
+    // A Texiol device identity owns one signalling connection. Closing older
+    // sockets prevents stale tray processes or fast reconnects from receiving
+    // session responses intended for the current controller instance.
+    const existingSockets = this.ctx.getWebSockets();
+    for (const existing of existingSockets) {
+      try { existing.close(4001, "Replaced by newer Texiol connection"); } catch { /* already closing */ }
+      this.sockets.delete(existing);
+    }
+
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -191,7 +200,7 @@ export class DeviceHub extends DurableObject<Env> {
       type: "socket.connected",
       source: deviceId,
       status: "online",
-      detail: { platform, clientVersion },
+      detail: { platform, clientVersion, replacedConnections: existingSockets.length },
       connectionDelta: 1
     });
 
@@ -220,12 +229,24 @@ export class DeviceHub extends DurableObject<Env> {
     const body = await readJson<DeliveryRequest>(request, 96 * 1024);
     const encoded = JSON.stringify(body.envelope);
     let delivered = 0;
-    for (const socket of this.ctx.getWebSockets()) {
+    // Deliver to the newest live connection only. Older sockets may remain in
+    // Cloudflare's hibernation list briefly after a reconnect; broadcasting to
+    // all of them caused accepted session responses to disappear into stale
+    // controller instances.
+    const sockets = this.ctx.getWebSockets()
+      .map((socket) => ({
+        socket,
+        attachment: (socket.deserializeAttachment() || this.sockets.get(socket)) as SocketAttachment | undefined
+      }))
+      .sort((a, b) => (b.attachment?.connectedAt || 0) - (a.attachment?.connectedAt || 0));
+    for (const entry of sockets) {
       try {
-        socket.send(encoded);
-        delivered += 1;
+        entry.socket.send(encoded);
+        delivered = 1;
+        break;
       } catch {
-        // Closing sockets are removed by webSocketClose.
+        this.sockets.delete(entry.socket);
+        try { entry.socket.close(1011, "Stale signalling connection"); } catch { /* already closed */ }
       }
     }
     return jsonResponse({ delivered, online: delivered > 0 });

@@ -1,0 +1,9 @@
+TEXIOLDEXK SERVER v2.1.3 VALIDATION
+
+PASS - strict TypeScript compilation
+PASS - 8/8 Node tests
+PASS - stale-socket replacement regression
+PASS - newest-live-socket delivery regression
+PASS - API v2 and Durable Object compatibility retained
+
+Wrangler dry-run/deployment is performed through GitHub Actions or a connected development machine.
