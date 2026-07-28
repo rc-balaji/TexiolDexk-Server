@@ -1,11 +1,20 @@
 # Changelog
 
+## 2.1.4
+
+- Added limited Showcase Relay protocol for private free demonstrations when direct WebRTC fails.
+- Added a separate relay-frame rate bucket and no-ack/no-monitor-per-chunk routing.
+- Added relay category and counters to the protected monitor.
+- Corrected monitor privacy wording to distinguish non-persistence from transient forwarding.
+- Advertises protocol version 6 and Showcase Relay capability through `/v2/bootstrap`.
+- Added protocol and payload-size regression tests.
+
 ## 2.1.3
 
-- Enforces a single newest WebSocket registration per Device ID.
-- Delivers each signalling envelope to only the newest live connection instead of broadcasting to stale sockets.
-- Adds connection replacement visibility to the protected monitor.
-- Keeps API v2, Durable Object names, enrolled IDs and authentication secrets compatible.
+- Enforced a single newest WebSocket registration per Device ID.
+- Delivered each signalling envelope to only the newest live connection.
+- Added connection replacement visibility to the protected monitor.
+- Kept API v2, Durable Object names, enrolled IDs and authentication secrets compatible.
 
 ## 2.1.2
 

@@ -8,6 +8,10 @@ export const CLIENT_MESSAGE_TYPES = new Set([
   "signal.offer",
   "signal.answer",
   "signal.ice",
+  "relay.start",
+  "relay.ready",
+  "relay.control",
+  "relay.frame",
   "diag.event",
   "control.notice",
   "presence.ping"

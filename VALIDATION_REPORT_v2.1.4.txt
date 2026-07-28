@@ -1,0 +1,25 @@
+TexiolDexk-Server v2.1.4 validation report
+==============================================
+PASS  strict TypeScript compilation
+PASS  Node test suite: 10/10
+PASS  Showcase Relay protocol and 44 KB payload accepted below the 64 KB signalling limit
+PASS  relay.frame uses a dedicated rate bucket
+PASS  relay.frame omits per-chunk delivery acknowledgements and monitor records
+PASS  one newest WebSocket per permanent Device ID
+PASS  newest-live-socket delivery behavior
+PASS  protected monitor includes relay category and privacy-correct wording
+PASS  GitHub workflow YAML parsed successfully
+PASS  no embedded long runtime credentials found
+
+Compatibility retained:
+- API v2 routes
+- DeviceRegistry and DeviceHub Durable Object class names/migration tag
+- existing permanent Device IDs
+- existing AUTH_HMAC_SECRET and ADMIN_TOKEN
+
+Not run in this packaging environment:
+- Wrangler bundling dry-run (Wrangler package was unavailable locally).
+GitHub Actions installs dependencies, runs npm verify and performs wrangler deploy --dry-run.
+
+Scope limitation:
+Showcase Relay forwards approved frame/control payloads transiently over WSS but does not store them. It is intended only for a private free demonstration.

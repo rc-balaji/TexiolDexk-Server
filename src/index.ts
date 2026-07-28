@@ -16,7 +16,7 @@ interface ProofRequest {
   deviceId?: string;
 }
 
-const DEFAULT_VERSION = "2.1.3";
+const DEFAULT_VERSION = "2.1.4";
 const DEFAULT_STUN = ["stun:stun.cloudflare.com:3478"];
 
 function registry(env: Env): DurableObjectStub {
@@ -137,7 +137,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       iceServers: ice.iceServers,
       turnEnabled: ice.turnEnabled,
       sameLanFallback: true,
-      protocolVersion: 5,
+      protocolVersion: 6,
+      showcaseRelay: { enabled: true, encryptedTransport: "wss", maxMessageBytes: 65_536, intendedUse: "prototype" },
       maxSignalMessageBytes: 65_536,
       accessTokenLifetimeSeconds: 900
     });

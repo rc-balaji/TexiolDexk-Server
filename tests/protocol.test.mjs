@@ -51,3 +51,15 @@ test('rejects unsupported, malformed and oversized messages', () => {
     requestId: 'x'.repeat(129)
   })));
 });
+
+test('accepts Showcase Relay control and chunk messages within the signalling limit', () => {
+  const targetDeviceId = createRandomDeviceId();
+  const start = parseClientMessage(JSON.stringify({
+    type: 'relay.start', targetDeviceId, sessionId: 'relay-session', payload: { protocolVersion: 6 }
+  }));
+  assert.equal(start.type, 'relay.start');
+  const frame = parseClientMessage(JSON.stringify({
+    type: 'relay.frame', targetDeviceId, sessionId: 'relay-session', payload: { data: 'A'.repeat(44_000) }
+  }));
+  assert.equal(frame.type, 'relay.frame');
+});

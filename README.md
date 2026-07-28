@@ -1,13 +1,13 @@
-# TexiolDexk-Server v2.1.3
+# TexiolDexk-Server v2.1.4
 
-Cloudflare Worker and Durable Objects service for Texiol's Dexk device identity, presence, connection requests and WebRTC signalling.
+Cloudflare Worker and Durable Objects service for Texiol's Dexk device identity, presence, session approval signalling, WebRTC negotiation and a limited prototype relay.
 
-## What changed in v2.1.3
+## What changed in v2.1.4
 
-- Enforces one newest active signalling WebSocket per permanent Device ID.
-- Closes stale registrations when a device reconnects and routes each message to only one live socket.
-- Prevents accepted session responses from being delivered to abandoned Windows processes.
-- Adds connection-replacement and response/offer delivery visibility to the protected monitor.
+- Added authenticated Showcase Relay message types: `relay.start`, `relay.ready`, `relay.control`, and `relay.frame`.
+- Relays low-rate DXF2 frame chunks when direct LAN/WebRTC cannot connect.
+- Uses a separate relay-frame rate bucket and suppresses per-chunk delivery acknowledgements/monitor records.
+- The protected monitor shows relay starts and privacy-safe progress diagnostics without storing frame or control payloads.
 - Keeps API v2, Durable Object class names, enrolled Device IDs and existing secrets unchanged.
 
 ## Real-time monitor
@@ -18,9 +18,9 @@ After deployment, open:
 https://your-worker.workers.dev/monitor
 ```
 
-Enter the Worker `ADMIN_TOKEN`. The dashboard polls the protected snapshot endpoint and displays connected sockets, session requests, offer/answer/ICE routing, capture and frame-transport stages, LAN fallback diagnostics, errors and cleanup events.
+Enter the Worker `ADMIN_TOKEN`. The dashboard displays connected sockets, session requests, offer/answer/ICE routing, same-LAN probes, Showcase Relay starts, frame progress, cleanup and errors.
 
-The monitor deliberately never stores or renders screen data, keyboard/mouse content, clipboard content, PINs, SDP bodies, raw ICE candidates or IP addresses. Only masked IDs, state names, candidate type counts and short error messages are retained. The event ring is capped at approximately 500 records.
+The monitor does not persist screen bytes, control payloads, keyboard/mouse content, clipboard content, PINs, SDP bodies, raw ICE candidates or IP addresses. During Showcase Relay, frame/control messages still transit the Worker in memory so it can forward them. They are not written to the monitor event ring.
 
 ## Required secrets
 
@@ -35,24 +35,20 @@ Do not put either value in `wrangler.jsonc`, GitHub, Mobile or Windows source.
 
 ## Optional TURN
 
-Direct P2P remains the default. To enable a TURN relay, configure:
+TURN remains the correct production fallback. Showcase Relay is only a free private-demo path. To enable a TURN relay, configure:
 
 ```powershell
 npx wrangler secret put TURN_USERNAME
 npx wrangler secret put TURN_CREDENTIAL
 ```
 
-Set the non-secret URL list as a Worker variable or secret:
+Set the URL list as a Worker variable or secret:
 
 ```text
 TURN_URLS=turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp
 ```
 
-Both clients consume the returned `iceServers` array. TURN credentials must be scoped/rotated according to the provider's requirements.
-
 ## Build and deploy
-
-Windows PowerShell:
 
 ```powershell
 npm install
@@ -60,15 +56,7 @@ npm run verify
 npx wrangler deploy
 ```
 
-Linux/macOS:
-
-```bash
-./scripts/setup-cloudflare.sh   # first setup only
-./scripts/deploy.sh
-./scripts/check-live.sh https://your-worker.workers.dev
-```
-
-For GitHub deployment, configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. Worker runtime secrets remain in Cloudflare and are not replaced by the source deployment.
+For GitHub deployment, configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. Worker runtime secrets remain in Cloudflare and are not replaced by source deployment.
 
 ## Endpoints
 
@@ -84,3 +72,7 @@ For GitHub deployment, configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_
 - `GET /monitor`
 - `GET /v2/admin/monitor/snapshot` (`x-admin-token` required)
 - `POST /v2/admin/monitor/clear` (`x-admin-token` required)
+
+## Prototype safety boundary
+
+Showcase Relay is intentionally low-rate and intended for a private demo only. It does not provide application-layer end-to-end encryption beyond TLS/WSS transport, persistence guarantees, large-scale abuse prevention, bandwidth accounting or an SLA. Do not market it as production AnyDesk-equivalent infrastructure.

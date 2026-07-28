@@ -19,6 +19,7 @@ interface SafeDiagnostic {
   reason?: string;
   errorCode?: number | string;
   errorText?: string;
+  transport?: string;
   rtc?: Record<string, string>;
   channels?: Record<string, string>;
   candidateCounts?: unknown;
@@ -41,7 +42,7 @@ function safeDiagnostic(payload: unknown): SafeDiagnostic {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return {};
   const input = payload as Record<string, unknown>;
   const result: SafeDiagnostic = {};
-  for (const key of ["role", "stage", "message", "reason", "errorText"] as const) {
+  for (const key of ["role", "stage", "message", "reason", "errorText", "transport"] as const) {
     if (input[key] !== undefined) result[key] = safeString(input[key], key === "message" ? 240 : 140);
   }
   if (typeof input.errorCode === "number" || typeof input.errorCode === "string") {
@@ -104,6 +105,7 @@ function categoryFor(type: string): string {
   if (type.startsWith("session.")) return "session";
   if (type.startsWith("signal.")) return "webrtc";
   if (type === "diag.event") return "diagnostic";
+  if (type.startsWith("relay.")) return "relay";
   if (type.startsWith("control.")) return "control";
   return "signal";
 }
@@ -259,11 +261,6 @@ export class DeviceHub extends DurableObject<Env> {
       return;
     }
 
-    if (!this.consumeRateToken(attachment.connectionId)) {
-      socket.send(JSON.stringify({ type: "server.error", code: "rate_limited" }));
-      await this.monitor({ category: "error", type: "socket.rate_limited", source: attachment.deviceId, status: "error" });
-      return;
-    }
     if (typeof message !== "string") {
       socket.send(JSON.stringify({ type: "server.error", code: "binary_not_supported" }));
       return;
@@ -271,6 +268,11 @@ export class DeviceHub extends DurableObject<Env> {
 
     try {
       const parsed = parseClientMessage(message);
+      if (!this.consumeRateToken(attachment.connectionId, parsed.type)) {
+        socket.send(JSON.stringify({ type: "server.error", code: "rate_limited" }));
+        await this.monitor({ category: "error", type: "socket.rate_limited", source: attachment.deviceId, status: "error", detail: { messageType: parsed.type } });
+        return;
+      }
       await this.ctx.storage.put("lastPresence", {
         deviceId: attachment.deviceId,
         deviceName: attachment.deviceName,
@@ -303,16 +305,20 @@ export class DeviceHub extends DurableObject<Env> {
       });
       const result = await response.json() as { delivered?: number; online?: boolean };
       const delivered = result.delivered || 0;
-      socket.send(JSON.stringify({
-        type: "server.delivery",
-        messageType: parsed.type,
-        targetDeviceId,
-        requestId: parsed.requestId || null,
-        sessionId: parsed.sessionId || null,
-        delivered,
-        online: Boolean(result.online),
-        serverTime: Date.now()
-      }));
+      if (parsed.type !== "relay.frame") {
+        socket.send(JSON.stringify({
+          type: "server.delivery",
+          messageType: parsed.type,
+          targetDeviceId,
+          requestId: parsed.requestId || null,
+          sessionId: parsed.sessionId || null,
+          delivered,
+          online: Boolean(result.online),
+          serverTime: Date.now()
+        }));
+      }
+
+      if (parsed.type === "relay.frame") return;
 
       const detail = parsed.type === "diag.event"
         ? safeDiagnostic(parsed.payload)
@@ -356,7 +362,8 @@ export class DeviceHub extends DurableObject<Env> {
     this.sockets.delete(socket);
     const attachment = socket.deserializeAttachment() as SocketAttachment | undefined;
     if (attachment) {
-      this.rates.delete(attachment.connectionId);
+      this.rates.delete(attachment.connectionId + ":signal");
+      this.rates.delete(attachment.connectionId + ":relay");
       await this.monitor({
         category: "connection",
         type: "socket.closed",
@@ -373,7 +380,8 @@ export class DeviceHub extends DurableObject<Env> {
     this.sockets.delete(socket);
     const attachment = socket.deserializeAttachment() as SocketAttachment | undefined;
     if (attachment) {
-      this.rates.delete(attachment.connectionId);
+      this.rates.delete(attachment.connectionId + ":signal");
+      this.rates.delete(attachment.connectionId + ":relay");
       await this.monitor({
         category: "error",
         type: "socket.error",
@@ -385,19 +393,21 @@ export class DeviceHub extends DurableObject<Env> {
     }
   }
 
-  private consumeRateToken(connectionId: string): boolean {
+  private consumeRateToken(connectionId: string, messageType = "signal"): boolean {
     const now = Date.now();
-    const capacity = 100;
-    const refillPerSecond = 50;
-    const current = this.rates.get(connectionId) || { tokens: capacity, updatedAt: now };
+    const relayFrame = messageType === "relay.frame";
+    const capacity = relayFrame ? 180 : 100;
+    const refillPerSecond = relayFrame ? 90 : 50;
+    const rateKey = connectionId + (relayFrame ? ":relay" : ":signal");
+    const current = this.rates.get(rateKey) || { tokens: capacity, updatedAt: now };
     current.tokens = Math.min(capacity, current.tokens + ((now - current.updatedAt) / 1000) * refillPerSecond);
     current.updatedAt = now;
     if (current.tokens < 1) {
-      this.rates.set(connectionId, current);
+      this.rates.set(rateKey, current);
       return false;
     }
     current.tokens -= 1;
-    this.rates.set(connectionId, current);
+    this.rates.set(rateKey, current);
     return true;
   }
 }
